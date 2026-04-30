@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Traffic Dodge Game</title>
+<style>
+  body { margin:0; background:black; color:white; font-family:sans-serif; text-align:center; }
+  canvas { background:#111; display:block; margin:auto; }
+  #ui { margin:10px; }
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <div id="score">Score: 0 | High: 0</div>
+  <div id="coins">Run Coins: 0</div>
+  <div id="money">Total Money: 0</div>
+</div>
+
+<canvas id="game" width="500" height="650"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// 🎮 INPUT
+let keys = {};
+document.addEventListener("keydown", e => keys[e.key.toLowerCase()] = true);
+document.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+// 🛣️ ROAD
+const roadLeft = 140;
+const roadRight = 360;
+
+// 💰 PERSISTENT MONEY (BANK)
+let totalMoney = parseInt(localStorage.getItem("totalMoney") || "0");
+
+// 🚗 PLAYER (SMOOTH MOVEMENT)
+let player = {
+  x: 240,
+  y: 520,
+  w: 35,
+  h: 60,
+  vx: 0,
+  vy: 0,
+  accel: 0.35,
+  friction: 0.85
+};
+
+let enemies = [];
+let score = 0;
+let coins = 0;
+let highScore = localStorage.getItem("highScore") || 0;
+
+// 🚙 SPAWN
+function spawnEnemy(){
+  enemies.push({
+    x: roadLeft + Math.random() * (roadRight - roadLeft - 40),
+    y: -80,
+    w: 35,
+    h: 60,
+    speed: 1.5 + Math.random()*1.1,
+    color: ["red","orange","cyan"][Math.floor(Math.random()*3)]
+  });
+}
+
+// 💥 COLLISION
+function collide(a,b){
+  return a.x < b.x + b.w &&
+         a.x + a.w > b.x &&
+         a.y < b.y + b.h &&
+         a.y + a.h > b.y;
+}
+
+// 🚗 DRAW CAR
+function drawCar(x,y,w,h,color){
+  ctx.fillStyle = color;
+  ctx.fillRect(x,y,w,h);
+
+  ctx.fillStyle = "lightblue";
+  ctx.fillRect(x+5,y+10,w-10,h/3);
+
+  ctx.fillStyle = "black";
+  ctx.fillRect(x-3,y+10,5,10);
+  ctx.fillRect(x+w-2,y+10,5,10);
+  ctx.fillRect(x-3,y+h-20,5,10);
+  ctx.fillRect(x+w-2,y+h-20,5,10);
+}
+
+// 🎮 UPDATE
+function update(){
+
+  // 🚗 SMOOTH MOVEMENT
+  if(keys["a"]) player.vx -= player.accel;
+  if(keys["d"]) player.vx += player.accel;
+  if(keys["w"]) player.vy -= player.accel;
+  if(keys["s"]) player.vy += player.accel;
+
+  player.vx *= player.friction;
+  player.vy *= player.friction;
+
+  player.x += player.vx;
+  player.y += player.vy;
+
+  // 🧱 BOUNDS
+  if(player.x < roadLeft){ player.x = roadLeft; player.vx = 0; }
+  if(player.x + player.w > roadRight){ player.x = roadRight - player.w; player.vx = 0; }
+  if(player.y < 0){ player.y = 0; player.vy = 0; }
+  if(player.y + player.h > canvas.height){ player.y = canvas.height - player.h; player.vy = 0; }
+
+  // ENEMIES
+  enemies.forEach((e,i)=>{
+
+    e.y += e.speed;
+
+    if(collide(player,e)){
+      alert("Game Over!");
+
+      // 💰 SAVE RUN MONEY TO BANK
+      totalMoney += coins;
+      localStorage.setItem("totalMoney", totalMoney);
+
+      if(score > highScore){
+        highScore = score;
+        localStorage.setItem("highScore", highScore);
+      }
+
+      enemies = [];
+      score = 0;
+      coins = 0;
+
+      player.x = 240;
+      player.y = 520;
+      player.vx = 0;
+      player.vy = 0;
+    }
+
+    if(e.y > canvas.height){
+      enemies.splice(i,1);
+      score++;
+      coins++;
+    }
+  });
+
+  // UI
+  document.getElementById("score").innerText =
+    "Score: " + score + " | High: " + highScore;
+
+  document.getElementById("coins").innerText =
+    "Run Coins: " + coins;
+
+  document.getElementById("money").innerText =
+    "Total Money: " + totalMoney;
+}
+
+// 🎨 DRAW
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  ctx.fillStyle = "#1a1a1a";
+  ctx.fillRect(roadLeft,0,roadRight-roadLeft,canvas.height);
+
+  ctx.strokeStyle = "#444";
+  for(let i=1;i<3;i++){
+    let x = roadLeft + i * ((roadRight-roadLeft)/3);
+    ctx.beginPath();
+    ctx.moveTo(x,0);
+    ctx.lineTo(x,canvas.height);
+    ctx.stroke();
+  }
+
+  drawCar(player.x, player.y, player.w, player.h, "lime");
+
+  enemies.forEach(e=>{
+    drawCar(e.x, e.y, e.w, e.h, e.color);
+  });
+}
+
+// LOOP
+setInterval(()=>{update();draw();},1000/60);
+setInterval(spawnEnemy,800);
+
+</script>
+
+</body>
+</html>
