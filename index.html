@@ -6,6 +6,7 @@
   body { margin:0; background:black; color:white; font-family:sans-serif; text-align:center; }
   canvas { background:#111; display:block; margin:auto; }
   #ui { margin:10px; }
+  button { margin:5px; padding:8px; }
 </style>
 </head>
 <body>
@@ -16,45 +17,65 @@
   <div id="money">Total Money: 0</div>
 </div>
 
+<div id="shop"></div>
+
 <canvas id="game" width="500" height="650"></canvas>
 
 <script>
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 
-// 🎮 INPUT
+// INPUT
 let keys = {};
 document.addEventListener("keydown", e => keys[e.key.toLowerCase()] = true);
 document.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
 
-// 🛣️ ROAD
+// ROAD
 const roadLeft = 140;
 const roadRight = 360;
+const laneCount = 3;
+const laneWidth = (roadRight - roadLeft) / laneCount;
 
-// 💰 PERSISTENT MONEY (BANK)
+// MONEY
 let totalMoney = parseInt(localStorage.getItem("totalMoney") || "0");
 
-// 🚗 PLAYER (SMOOTH MOVEMENT)
+// CARS
+const cars = [
+  { name:"Starter", price:0, speed:5, accel:0.35, size:35, color:"lime" },
+  { name:"Speedster", price:100, speed:7, accel:0.5, size:30, color:"yellow" },
+  { name:"Tank", price:150, speed:4, accel:0.25, size:45, color:"blue" },
+  { name:"Mini", price:200, speed:6, accel:0.4, size:25, color:"pink" }
+];
+
+let ownedCars = JSON.parse(localStorage.getItem("ownedCars") || "[0]");
+let selectedCar = parseInt(localStorage.getItem("selectedCar") || "0");
+
+// PLAYER
 let player = {
   x: 240,
   y: 520,
-  w: 35,
+  w: cars[selectedCar].size,
   h: 60,
   vx: 0,
   vy: 0,
-  accel: 0.35,
-  friction: 0.85
+  accel: cars[selectedCar].accel,
+  friction: 0.85,
+  maxSpeed: cars[selectedCar].speed
 };
 
+// GAME STATE
 let enemies = [];
 let score = 0;
 let coins = 0;
 let highScore = localStorage.getItem("highScore") || 0;
 
-// 🚙 SPAWN
+// SPAWN
 function spawnEnemy(){
+  let lane = Math.floor(Math.random() * laneCount);
+  let x = roadLeft + lane * laneWidth + (laneWidth - 35) / 2;
+
   enemies.push({
-    x: roadLeft + Math.random() * (roadRight - roadLeft - 40),
+    x: x,
     y: -80,
     w: 35,
     h: 60,
@@ -63,7 +84,7 @@ function spawnEnemy(){
   });
 }
 
-// 💥 COLLISION
+// COLLISION
 function collide(a,b){
   return a.x < b.x + b.w &&
          a.x + a.w > b.x &&
@@ -71,7 +92,72 @@ function collide(a,b){
          a.y + a.h > b.y;
 }
 
-// 🚗 DRAW CAR
+// RESET (FULL FIX)
+function resetGame(){
+
+  totalMoney += coins;
+  localStorage.setItem("totalMoney", totalMoney);
+
+  if(score > highScore){
+    highScore = score;
+    localStorage.setItem("highScore", highScore);
+  }
+
+  enemies = [];
+  score = 0;
+  coins = 0;
+
+  player.x = 240;
+  player.y = 520;
+
+  // 🔥 KEY FIXES
+  player.vx = 0;
+  player.vy = 0;
+  keys = {};
+}
+
+// APPLY CAR
+function applyCar(index){
+  selectedCar = index;
+  localStorage.setItem("selectedCar", index);
+
+  let car = cars[index];
+  player.w = car.size;
+  player.accel = car.accel;
+  player.maxSpeed = car.speed;
+}
+
+// SHOP
+function updateShop(){
+  let shop = document.getElementById("shop");
+  shop.innerHTML = "<h3>Car Shop</h3>";
+
+  cars.forEach((car,i)=>{
+    let btn = document.createElement("button");
+
+    if(ownedCars.includes(i)){
+      btn.innerText = car.name + " (Use)";
+      btn.onclick = ()=>applyCar(i);
+    } else {
+      btn.innerText = car.name + " ($"+car.price+")";
+      btn.onclick = ()=>{
+        if(totalMoney >= car.price){
+          totalMoney -= car.price;
+          ownedCars.push(i);
+
+          localStorage.setItem("ownedCars", JSON.stringify(ownedCars));
+          localStorage.setItem("totalMoney", totalMoney);
+
+          updateShop();
+        }
+      };
+    }
+
+    shop.appendChild(btn);
+  });
+}
+
+// DRAW CAR
 function drawCar(x,y,w,h,color){
   ctx.fillStyle = color;
   ctx.fillRect(x,y,w,h);
@@ -86,52 +172,44 @@ function drawCar(x,y,w,h,color){
   ctx.fillRect(x+w-2,y+h-20,5,10);
 }
 
-// 🎮 UPDATE
+// UPDATE
 function update(){
 
-  // 🚗 SMOOTH MOVEMENT
+  let car = cars[selectedCar];
+
   if(keys["a"]) player.vx -= player.accel;
   if(keys["d"]) player.vx += player.accel;
   if(keys["w"]) player.vy -= player.accel;
   if(keys["s"]) player.vy += player.accel;
 
+  // speed cap
+  player.vx = Math.max(-car.speed, Math.min(car.speed, player.vx));
+  player.vy = Math.max(-car.speed, Math.min(car.speed, player.vy));
+
+  // friction
   player.vx *= player.friction;
   player.vy *= player.friction;
+
+  // 🔥 stop micro drifting
+  if(Math.abs(player.vx) < 0.05) player.vx = 0;
+  if(Math.abs(player.vy) < 0.05) player.vy = 0;
 
   player.x += player.vx;
   player.y += player.vy;
 
-  // 🧱 BOUNDS
+  // bounds
   if(player.x < roadLeft){ player.x = roadLeft; player.vx = 0; }
   if(player.x + player.w > roadRight){ player.x = roadRight - player.w; player.vx = 0; }
   if(player.y < 0){ player.y = 0; player.vy = 0; }
   if(player.y + player.h > canvas.height){ player.y = canvas.height - player.h; player.vy = 0; }
 
-  // ENEMIES
   enemies.forEach((e,i)=>{
 
     e.y += e.speed;
 
     if(collide(player,e)){
       alert("Game Over!");
-
-      // 💰 SAVE RUN MONEY TO BANK
-      totalMoney += coins;
-      localStorage.setItem("totalMoney", totalMoney);
-
-      if(score > highScore){
-        highScore = score;
-        localStorage.setItem("highScore", highScore);
-      }
-
-      enemies = [];
-      score = 0;
-      coins = 0;
-
-      player.x = 240;
-      player.y = 520;
-      player.vx = 0;
-      player.vy = 0;
+      resetGame();
     }
 
     if(e.y > canvas.height){
@@ -141,7 +219,6 @@ function update(){
     }
   });
 
-  // UI
   document.getElementById("score").innerText =
     "Score: " + score + " | High: " + highScore;
 
@@ -152,24 +229,34 @@ function update(){
     "Total Money: " + totalMoney;
 }
 
-// 🎨 DRAW
+// DRAW
 function draw(){
   ctx.clearRect(0,0,canvas.width,canvas.height);
 
+  // road
   ctx.fillStyle = "#1a1a1a";
   ctx.fillRect(roadLeft,0,roadRight-roadLeft,canvas.height);
 
-  ctx.strokeStyle = "#444";
-  for(let i=1;i<3;i++){
-    let x = roadLeft + i * ((roadRight-roadLeft)/3);
+  // lanes
+  ctx.strokeStyle = "#555";
+  ctx.lineWidth = 3;
+
+  for(let i=1;i<laneCount;i++){
+    let x = roadLeft + i * laneWidth;
+
     ctx.beginPath();
-    ctx.moveTo(x,0);
-    ctx.lineTo(x,canvas.height);
+    for(let y=0;y<canvas.height;y+=40){
+      ctx.moveTo(x,y);
+      ctx.lineTo(x,y+20);
+    }
     ctx.stroke();
   }
 
-  drawCar(player.x, player.y, player.w, player.h, "lime");
+  // player
+  let car = cars[selectedCar];
+  drawCar(player.x, player.y, player.w, player.h, car.color);
 
+  // enemies
   enemies.forEach(e=>{
     drawCar(e.x, e.y, e.w, e.h, e.color);
   });
@@ -178,6 +265,8 @@ function draw(){
 // LOOP
 setInterval(()=>{update();draw();},1000/60);
 setInterval(spawnEnemy,800);
+
+updateShop();
 
 </script>
 
